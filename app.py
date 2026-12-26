@@ -2,6 +2,7 @@ import os
 import time
 import faiss
 import numpy as np
+import pandas as pd
 import streamlit as st
 import mlflow
 from pypdf import PdfReader
@@ -18,10 +19,17 @@ st.set_page_config(
 api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
 client = genai.Client(api_key=api_key) if api_key else None
 
-# Configure MLflow experiment tracking using SQLite backend in writable /tmp directory
-mlflow.set_tracking_uri("sqlite:////tmp/mlflow.db")
-mlflow.set_experiment("Enterprise_RAG_Evaluation")
+# Configure MLflow experiment tracking with SQLite backend in writable /tmp directory
+TRACKING_URI = "sqlite:////tmp/mlflow.db"
+EXPERIMENT_NAME = "Enterprise_RAG_Evaluation"
 
+try:
+    mlflow.set_tracking_uri(TRACKING_URI)
+    mlflow.set_experiment(EXPERIMENT_NAME)
+    MLFLOW_ENABLED = True
+except Exception as e:
+    MLFLOW_ENABLED = False
+    MLFLOW_ERROR = str(e)
 
 # Initialize session state variables
 if "vector_index" not in st.session_state:
@@ -41,7 +49,7 @@ def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]
     return chunks
 
 def get_embeddings(texts: list[str]) -> np.ndarray:
-    """Generates dense vector embeddings using Gemini Embedding API."""
+    """Generates dense float32 vector embeddings using Gemini Embedding API."""
     response = client.models.embed_content(
         model="gemini-embedding-001",
         contents=texts
@@ -150,15 +158,39 @@ Answer:"""
             latency = round(time.time() - start_time, 2)
 
             # 3. Log MLOps parameters & latency metrics to MLflow
-            with mlflow.start_run(run_name="rag_query"):
-                mlflow.log_param("chunk_size", chunk_size)
-                mlflow.log_param("top_k", top_k)
-                mlflow.log_param("embedding_model", "gemini-embedding-001")
-                mlflow.log_param("llm_model", "gemini-2.5-flash")
-                mlflow.log_metric("latency_seconds", latency)
-                mlflow.log_metric("retrieved_chunks", len(retrieved_contexts))
+            if MLFLOW_ENABLED:
+                with mlflow.start_run(run_name="rag_query"):
+                    mlflow.log_param("chunk_size", chunk_size)
+                    mlflow.log_param("top_k", top_k)
+                    mlflow.log_param("embedding_model", "gemini-embedding-001")
+                    mlflow.log_param("llm_model", "gemini-2.5-flash")
+                    mlflow.log_metric("latency_seconds", latency)
+                    mlflow.log_metric("retrieved_chunks", len(retrieved_contexts))
 
             # Display results
             st.markdown("### AI Response")
             st.markdown(response.text)
             st.info(f"⏱️ **Latency:** {latency}s | 📚 **Sources:** {unique_citations} | 📊 **Logged to MLflow**")
+
+# Live MLOps Telemetry Table (displays SQLite MLflow runs directly in UI)
+st.divider()
+st.subheader("📊 Live MLOps Experiment Telemetry (MLflow SQLite Store)")
+if MLFLOW_ENABLED:
+    runs_df = mlflow.search_runs(experiment_names=[EXPERIMENT_NAME])
+    if not runs_df.empty:
+        display_cols = [
+            col for col in [
+                "run_id",
+                "params.chunk_size",
+                "params.top_k",
+                "params.llm_model",
+                "metrics.latency_seconds",
+                "metrics.retrieved_chunks",
+            ]
+            if col in runs_df.columns
+        ]
+        st.dataframe(runs_df[display_cols].head(10), use_container_width=True)
+    else:
+        st.caption("No queries logged yet. Run a query above to populate live MLflow telemetry metrics.")
+else:
+    st.warning(f"MLflow tracking unavailable: {MLFLOW_ERROR}")
