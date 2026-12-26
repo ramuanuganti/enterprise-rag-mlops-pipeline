@@ -48,16 +48,46 @@ def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]
             chunks.append(chunk)
     return chunks
 
-def get_embeddings(texts: list[str], batch_size: int = 100) -> np.ndarray:
-    """Generates dense float32 vector embeddings in batches of <=100 to satisfy API limits."""
+def get_embeddings(texts: list[str], batch_size: int = 25, show_progress: bool = False) -> np.ndarray:
+    """Generates dense float32 vector embeddings with token-aware batching and 429 retry backoff."""
     all_vectors = []
-    for i in range(0, len(texts), batch_size):
+    total_batches = max(1, (len(texts) + batch_size - 1) // batch_size)
+    progress_bar = st.progress(0) if show_progress and total_batches > 1 else None
+    status_placeholder = st.empty() if show_progress and total_batches > 1 else None
+
+    for batch_idx, i in enumerate(range(0, len(texts), batch_size), start=1):
         batch = texts[i:i + batch_size]
-        response = client.models.embed_content(
-            model="gemini-embedding-001",
-            contents=batch
-        )
-        all_vectors.extend([item.values for item in response.embeddings])
+        if status_placeholder:
+            status_placeholder.caption(f"Embedding batch {batch_idx}/{total_batches} ({len(batch)} chunks)...")
+
+        # Retry loop for Free-Tier 30,000 TPM rate limits (HTTP 429)
+        for attempt in range(4):
+            try:
+                response = client.models.embed_content(
+                    model="gemini-embedding-001",
+                    contents=batch
+                )
+                all_vectors.extend([item.values for item in response.embeddings])
+                break
+            except Exception as err:
+                if "429" in str(err) or "RESOURCE_EXHAUSTED" in str(err):
+                    wait_sec = 20 * (attempt + 1)
+                    if status_placeholder:
+                        status_placeholder.warning(
+                            f"Rate limit reached (30k TPM Free Tier). Waiting {wait_sec}s before retrying batch {batch_idx}/{total_batches}..."
+                        )
+                    time.sleep(wait_sec)
+                else:
+                    raise err
+
+        if progress_bar:
+            progress_bar.progress(batch_idx / total_batches)
+
+    if status_placeholder:
+        status_placeholder.empty()
+    if progress_bar:
+        progress_bar.empty()
+
     return np.array(all_vectors, dtype="float32")
 
 # Main UI Header
@@ -84,7 +114,7 @@ with st.sidebar:
         elif not uploaded_files:
             st.warning("Please upload at least one PDF document.")
         else:
-            with st.spinner("Extracting text & generating batched Gemini vector embeddings..."):
+            with st.spinner("Extracting text & generating Gemini vector embeddings..."):
                 try:
                     start_time = time.time()
                     chunks = []
@@ -100,7 +130,7 @@ with st.sidebar:
 
                     if chunks:
                         texts = [item["text"] for item in chunks]
-                        embeddings = get_embeddings(texts, batch_size=100)
+                        embeddings = get_embeddings(texts, batch_size=25, show_progress=True)
                         dimension = embeddings.shape[1]
                         index = faiss.IndexFlatL2(dimension)
                         index.add(embeddings)
@@ -207,15 +237,3 @@ if MLFLOW_ENABLED:
             col for col in [
                 "run_id",
                 "params.chunk_size",
-                "params.top_k",
-                "params.llm_model",
-                "metrics.latency_seconds",
-                "metrics.retrieved_chunks",
-            ]
-            if col in runs_df.columns
-        ]
-        st.dataframe(runs_df[display_cols].head(10), use_container_width=True)
-    else:
-        st.caption("No queries logged yet. Run a query above to populate live MLflow telemetry metrics.")
-else:
-    st.warning(f"MLflow tracking unavailable: {MLFLOW_ERROR}")
