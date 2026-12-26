@@ -1,10 +1,10 @@
 import os
 import time
 import faiss
+import numpy as np
 import streamlit as st
 import mlflow
 from pypdf import PdfReader
-from sentence_transformers import SentenceTransformer
 from google import genai
 
 # Page configuration
@@ -13,13 +13,6 @@ st.set_page_config(
     page_icon="🤖",
     layout="wide"
 )
-
-# Cache the embedding model so it loads only once
-@st.cache_resource
-def load_embedder():
-    return SentenceTransformer("all-MiniLM-L6-v2")
-
-embedder = load_embedder()
 
 # Initialize Gemini Client from Streamlit Secrets or Environment Variables
 api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
@@ -46,6 +39,15 @@ def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]
             chunks.append(chunk)
     return chunks
 
+def get_embeddings(texts: list[str]) -> np.ndarray:
+    """Generates dense vector embeddings using Gemini Embedding API."""
+    response = client.models.embed_content(
+        model="gemini-embedding-001",
+        contents=texts
+    )
+    vectors = [item.values for item in response.embeddings]
+    return np.array(vectors, dtype="float32")
+
 # Main UI Header
 st.title("🤖 Enterprise RAG Document Intelligence & MLOps Pipeline")
 st.markdown(
@@ -65,10 +67,12 @@ with st.sidebar:
     top_k = st.slider("Top-K Retrieved Chunks", min_value=1, max_value=5, value=3)
 
     if st.button("Build FAISS Vector Index", type="primary"):
-        if not uploaded_files:
+        if not client:
+            st.error("Missing GEMINI_API_KEY in Streamlit Secrets.")
+        elif not uploaded_files:
             st.warning("Please upload at least one PDF document.")
         else:
-            with st.spinner("Extracting text & generating vector embeddings..."):
+            with st.spinner("Extracting text & generating Gemini vector embeddings..."):
                 start_time = time.time()
                 chunks = []
                 for file in uploaded_files:
@@ -83,7 +87,7 @@ with st.sidebar:
 
                 if chunks:
                     texts = [item["text"] for item in chunks]
-                    embeddings = embedder.encode(texts, convert_to_numpy=True)
+                    embeddings = get_embeddings(texts)
                     dimension = embeddings.shape[1]
                     index = faiss.IndexFlatL2(dimension)
                     index.add(embeddings)
@@ -104,7 +108,7 @@ question = st.text_input(
 
 if st.button("Generate Cited Answer", type="primary"):
     if not client:
-        st.error("Missing GEMINI_API_KEY. Please add it under Streamlit Advanced Settings -> Secrets.")
+        st.error("Missing GEMINI_API_KEY. Please add it under Streamlit Settings -> Secrets.")
     elif st.session_state.vector_index is None:
         st.warning("Please upload and index PDF documents in the sidebar first.")
     elif not question.strip():
@@ -114,7 +118,7 @@ if st.button("Generate Cited Answer", type="primary"):
             start_time = time.time()
 
             # 1. Embed query and search FAISS vector index
-            q_embedding = embedder.encode([question], convert_to_numpy=True)
+            q_embedding = get_embeddings([question])
             _, indices = st.session_state.vector_index.search(q_embedding, top_k)
 
             retrieved_contexts = []
@@ -148,7 +152,7 @@ Answer:"""
             with mlflow.start_run(run_name="rag_query"):
                 mlflow.log_param("chunk_size", chunk_size)
                 mlflow.log_param("top_k", top_k)
-                mlflow.log_param("embedding_model", "all-MiniLM-L6-v2")
+                mlflow.log_param("embedding_model", "gemini-embedding-001")
                 mlflow.log_param("llm_model", "gemini-2.5-flash")
                 mlflow.log_metric("latency_seconds", latency)
                 mlflow.log_metric("retrieved_chunks", len(retrieved_contexts))
