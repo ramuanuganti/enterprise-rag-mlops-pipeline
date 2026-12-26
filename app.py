@@ -8,18 +8,15 @@ import mlflow
 from pypdf import PdfReader
 from google import genai
 
-# Page configuration
 st.set_page_config(
     page_title="Enterprise RAG & MLOps Assistant",
     page_icon="🤖",
     layout="wide"
 )
 
-# Initialize Gemini Client from Streamlit Secrets or Environment Variables
 api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
 client = genai.Client(api_key=api_key) if api_key else None
 
-# Configure MLflow experiment tracking with SQLite backend in writable /tmp directory
 TRACKING_URI = "sqlite:////tmp/mlflow.db"
 EXPERIMENT_NAME = "Enterprise_RAG_Evaluation"
 
@@ -31,14 +28,12 @@ except Exception as e:
     MLFLOW_ENABLED = False
     MLFLOW_ERROR = str(e)
 
-# Initialize session state variables
 if "vector_index" not in st.session_state:
     st.session_state.vector_index = None
 if "document_chunks" not in st.session_state:
     st.session_state.document_chunks = []
 
 def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]:
-    """Splits text into overlapping word chunks for semantic retrieval."""
     words = text.split()
     chunks = []
     step = max(1, chunk_size - overlap)
@@ -49,7 +44,6 @@ def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]
     return chunks
 
 def get_embeddings(texts: list[str], batch_size: int = 25, show_progress: bool = False) -> np.ndarray:
-    """Generates dense float32 vector embeddings with token-aware batching and 429 retry backoff."""
     all_vectors = []
     total_batches = max(1, (len(texts) + batch_size - 1) // batch_size)
     progress_bar = st.progress(0) if show_progress and total_batches > 1 else None
@@ -60,7 +54,6 @@ def get_embeddings(texts: list[str], batch_size: int = 25, show_progress: bool =
         if status_placeholder:
             status_placeholder.caption(f"Embedding batch {batch_idx}/{total_batches} ({len(batch)} chunks)...")
 
-        # Retry loop for Free-Tier 30,000 TPM rate limits (HTTP 429)
         for attempt in range(4):
             try:
                 response = client.models.embed_content(
@@ -74,7 +67,7 @@ def get_embeddings(texts: list[str], batch_size: int = 25, show_progress: bool =
                     wait_sec = 20 * (attempt + 1)
                     if status_placeholder:
                         status_placeholder.warning(
-                            f"Rate limit reached (30k TPM Free Tier). Waiting {wait_sec}s before retrying batch {batch_idx}/{total_batches}..."
+                            f"Rate limit reached (30k TPM). Waiting {wait_sec}s before retrying batch {batch_idx}/{total_batches}..."
                         )
                     time.sleep(wait_sec)
                 else:
@@ -90,14 +83,12 @@ def get_embeddings(texts: list[str], batch_size: int = 25, show_progress: bool =
 
     return np.array(all_vectors, dtype="float32")
 
-# Main UI Header
 st.title("🤖 Enterprise RAG Document Intelligence & MLOps Pipeline")
 st.markdown(
     "Upload technical PDFs, index them into a **FAISS Vector Store**, and query with "
     "**source-cited LLM answers** + **MLflow telemetry**."
 )
 
-# Sidebar: Ingestion & Hyperparameter Controls
 with st.sidebar:
     st.header("1. Document Ingestion & Tuning")
     uploaded_files = st.file_uploader(
@@ -143,8 +134,6 @@ with st.sidebar:
                         st.error("No readable text found in the uploaded PDFs.")
                 except Exception as embed_err:
                     st.error(f"Embedding generation failed: {embed_err}")
-
-# Main Area: Query Interface & MLOps Telemetry
 st.header("2. Ask a Question About Your Documents")
 question = st.text_input(
     "Enter your query:",
@@ -162,7 +151,6 @@ if st.button("Generate Cited Answer", type="primary"):
         with st.spinner("Retrieving relevant context & generating cited response..."):
             start_time = time.time()
 
-            # 1. Embed query and search FAISS vector index
             q_embedding = get_embeddings([question])
             _, indices = st.session_state.vector_index.search(q_embedding, top_k)
 
@@ -177,7 +165,6 @@ if st.button("Generate Cited Answer", type="primary"):
             context_block = "\n\n".join(retrieved_contexts)
             unique_citations = ", ".join(sorted(set(citations)))
 
-            # 2. Generate strictly grounded answer via Gemini 3.5 series with fallback
             prompt = f"""You are an enterprise AI knowledge assistant. Answer the user's question strictly using ONLY the provided context below.
 If the answer is not present in the context, state that clearly without guessing. Cite your sources inline using the bracketed document names.
 
@@ -209,7 +196,6 @@ Answer:"""
             else:
                 latency = round(time.time() - start_time, 2)
 
-                # 3. Log MLOps parameters & latency metrics to MLflow
                 if MLFLOW_ENABLED:
                     with mlflow.start_run(run_name="rag_query"):
                         mlflow.log_param("chunk_size", chunk_size)
@@ -219,7 +205,6 @@ Answer:"""
                         mlflow.log_metric("latency_seconds", latency)
                         mlflow.log_metric("retrieved_chunks", len(retrieved_contexts))
 
-                # Display results
                 st.markdown("### AI Response")
                 st.markdown(response.text)
                 st.info(
@@ -227,13 +212,22 @@ Answer:"""
                     f"📚 **Sources:** {unique_citations} | 📊 **Logged to MLflow**"
                 )
 
-# Live MLOps Telemetry Table (displays SQLite MLflow runs directly in UI)
 st.divider()
 st.subheader("📊 Live MLOps Experiment Telemetry (MLflow SQLite Store)")
 if MLFLOW_ENABLED:
     runs_df = mlflow.search_runs(experiment_names=[EXPERIMENT_NAME])
     if not runs_df.empty:
-        display_cols = [
-            col for col in [
-                "run_id",
-                "params.chunk_size",
+        target_cols = [
+            "run_id",
+            "params.chunk_size",
+            "params.top_k",
+            "params.llm_model",
+            "metrics.latency_seconds",
+            "metrics.retrieved_chunks",
+        ]
+        display_cols = [c for c in target_cols if c in runs_df.columns]
+        st.dataframe(runs_df[display_cols].head(10), use_container_width=True)
+    else:
+        st.caption("No queries logged yet. Run a query above to populate live MLflow telemetry metrics.")
+else:
+    st.warning(f"MLflow tracking unavailable: {MLFLOW_ERROR}")
