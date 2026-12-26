@@ -144,7 +144,7 @@ if st.button("Generate Cited Answer", type="primary"):
             context_block = "\n\n".join(retrieved_contexts)
             unique_citations = ", ".join(sorted(set(citations)))
 
-            # 2. Generate strictly grounded answer via Gemini with automatic model fallback
+            # 2. Generate strictly grounded answer via Gemini 3.5 series with fallback
             prompt = f"""You are an enterprise AI knowledge assistant. Answer the user's question strictly using ONLY the provided context below.
 If the answer is not present in the context, state that clearly without guessing. Cite your sources inline using the bracketed document names.
 
@@ -154,7 +154,7 @@ Context:
 Question: {question}
 Answer:"""
 
-            candidate_models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
+            candidate_models = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
             response = None
             used_model = None
             last_error = None
