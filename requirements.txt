@@ -3,4 +3,6 @@ google-genai
 pypdf
 faiss-cpu
 numpy
+pandas
+sqlalchemy
 mlflow-skinny
