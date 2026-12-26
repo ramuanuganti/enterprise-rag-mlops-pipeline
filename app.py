@@ -18,9 +18,11 @@ st.set_page_config(
 api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
 client = genai.Client(api_key=api_key) if api_key else None
 
-# Configure MLflow experiment tracking
-mlflow.set_tracking_uri("file:./mlruns")
+# Configure MLflow experiment tracking in writable /tmp directory for cloud containers
+os.makedirs("/tmp/mlruns", exist_ok=True)
+mlflow.set_tracking_uri("file:///tmp/mlruns")
 mlflow.set_experiment("Enterprise_RAG_Evaluation")
+
 
 # Initialize session state variables
 if "vector_index" not in st.session_state:
