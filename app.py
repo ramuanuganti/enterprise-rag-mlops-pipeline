@@ -18,9 +18,8 @@ st.set_page_config(
 api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
 client = genai.Client(api_key=api_key) if api_key else None
 
-# Configure MLflow experiment tracking in writable /tmp directory for cloud containers
-os.makedirs("/tmp/mlruns", exist_ok=True)
-mlflow.set_tracking_uri("file:///tmp/mlruns")
+# Configure MLflow experiment tracking using SQLite backend in writable /tmp directory
+mlflow.set_tracking_uri("sqlite:////tmp/mlflow.db")
 mlflow.set_experiment("Enterprise_RAG_Evaluation")
 
 
