@@ -1,9 +1,6 @@
 # 🤖 Enterprise RAG Document Intelligence & MLOps Pipeline
 
-[![Live Demo](https://shields.io)](YOUR_LIVE_STREAMLIT_URL)
-![Python](https://shields.io)
-![FAISS](https://shields.io)
-![MLflow](https://shields.io)
+**Live Demo:** https://streamlit.app
 
 An end-to-end **Retrieval-Augmented Generation (RAG)** and **MLOps observability** application built to ingest multi-page enterprise PDFs, index dense vector embeddings using **FAISS**, generate strictly grounded, source-cited answers via **Gemini 3.5 Flash**, and track real-time inference telemetry in **MLflow**.
 
@@ -13,13 +10,13 @@ An end-to-end **Retrieval-Augmented Generation (RAG)** and **MLOps observability
 
 ```mermaid
 flowchart LR
-    A[Enterprise PDFs] -->|PyPDF Extraction| B[Overlapping Text Chunks]
-    B -->|Token-Aware Batching + 429 Retry| C[Gemini Embedding API]
+    A[Enterprise PDFs] -->|PyPDF Chunking| B[Text Chunks]
+    B -->|Batched Embeddings| C[Gemini Embedding API]
     C -->|IndexFlatL2| D[(FAISS Vector Store)]
-    E[User Query] -->|Query Embedding| D
-    D -->|Top-K Retrieval| F[Grounded Prompt + Citations]
-    F -->|Gemini 3.5 Fallback Chain| G[Cited Answer]
-    G -->|Latency & Hyperparameters| H[(MLflow SQLite Telemetry)]
+    E[User Query] -->|Query Vector| D
+    D -->|Top-K Context| F[Grounded Prompt]
+    F -->|Gemini 3.5 Fallback| G[Cited Answer]
+    G -->|Telemetry Logs| H[(MLflow SQLite Store)]
 ```
 
 ---
@@ -59,4 +56,3 @@ flowchart LR
    export GEMINI_API_KEY="your_gemini_api_key"
    streamlit run app.py
    ```
-
