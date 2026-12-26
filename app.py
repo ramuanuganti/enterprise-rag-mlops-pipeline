@@ -82,31 +82,34 @@ with st.sidebar:
             st.warning("Please upload at least one PDF document.")
         else:
             with st.spinner("Extracting text & generating Gemini vector embeddings..."):
-                start_time = time.time()
-                chunks = []
-                for file in uploaded_files:
-                    reader = PdfReader(file)
-                    for page_num, page in enumerate(reader.pages, start=1):
-                        text = page.extract_text() or ""
-                        for c in chunk_text(text, chunk_size=chunk_size):
-                            chunks.append({
-                                "text": c,
-                                "source": f"{file.name} (Page {page_num})"
-                            })
+                try:
+                    start_time = time.time()
+                    chunks = []
+                    for file in uploaded_files:
+                        reader = PdfReader(file)
+                        for page_num, page in enumerate(reader.pages, start=1):
+                            text = page.extract_text() or ""
+                            for c in chunk_text(text, chunk_size=chunk_size):
+                                chunks.append({
+                                    "text": c,
+                                    "source": f"{file.name} (Page {page_num})"
+                                })
 
-                if chunks:
-                    texts = [item["text"] for item in chunks]
-                    embeddings = get_embeddings(texts)
-                    dimension = embeddings.shape[1]
-                    index = faiss.IndexFlatL2(dimension)
-                    index.add(embeddings)
+                    if chunks:
+                        texts = [item["text"] for item in chunks]
+                        embeddings = get_embeddings(texts)
+                        dimension = embeddings.shape[1]
+                        index = faiss.IndexFlatL2(dimension)
+                        index.add(embeddings)
 
-                    st.session_state.vector_index = index
-                    st.session_state.document_chunks = chunks
-                    elapsed = round(time.time() - start_time, 2)
-                    st.success(f"Indexed {len(chunks)} chunks from {len(uploaded_files)} PDF(s) in {elapsed}s.")
-                else:
-                    st.error("No readable text found in the uploaded PDFs.")
+                        st.session_state.vector_index = index
+                        st.session_state.document_chunks = chunks
+                        elapsed = round(time.time() - start_time, 2)
+                        st.success(f"Indexed {len(chunks)} chunks from {len(uploaded_files)} PDF(s) in {elapsed}s.")
+                    else:
+                        st.error("No readable text found in the uploaded PDFs.")
+                except Exception as embed_err:
+                    st.error(f"Embedding generation failed: {embed_err}")
 
 # Main Area: Query Interface & MLOps Telemetry
 st.header("2. Ask a Question About Your Documents")
@@ -141,7 +144,7 @@ if st.button("Generate Cited Answer", type="primary"):
             context_block = "\n\n".join(retrieved_contexts)
             unique_citations = ", ".join(sorted(set(citations)))
 
-            # 2. Generate strictly grounded answer via Gemini
+            # 2. Generate strictly grounded answer via Gemini with automatic model fallback
             prompt = f"""You are an enterprise AI knowledge assistant. Answer the user's question strictly using ONLY the provided context below.
 If the answer is not present in the context, state that clearly without guessing. Cite your sources inline using the bracketed document names.
 
@@ -151,26 +154,45 @@ Context:
 Question: {question}
 Answer:"""
 
-            response = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=prompt
-            )
-            latency = round(time.time() - start_time, 2)
+            candidate_models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
+            response = None
+            used_model = None
+            last_error = None
 
-            # 3. Log MLOps parameters & latency metrics to MLflow
-            if MLFLOW_ENABLED:
-                with mlflow.start_run(run_name="rag_query"):
-                    mlflow.log_param("chunk_size", chunk_size)
-                    mlflow.log_param("top_k", top_k)
-                    mlflow.log_param("embedding_model", "gemini-embedding-001")
-                    mlflow.log_param("llm_model", "gemini-2.5-flash")
-                    mlflow.log_metric("latency_seconds", latency)
-                    mlflow.log_metric("retrieved_chunks", len(retrieved_contexts))
+            for model_name in candidate_models:
+                try:
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=prompt
+                    )
+                    used_model = model_name
+                    break
+                except Exception as err:
+                    last_error = err
+                    continue
 
-            # Display results
-            st.markdown("### AI Response")
-            st.markdown(response.text)
-            st.info(f"⏱️ **Latency:** {latency}s | 📚 **Sources:** {unique_citations} | 📊 **Logged to MLflow**")
+            if response is None:
+                st.error(f"LLM generation failed across all fallback models: {last_error}")
+            else:
+                latency = round(time.time() - start_time, 2)
+
+                # 3. Log MLOps parameters & latency metrics to MLflow
+                if MLFLOW_ENABLED:
+                    with mlflow.start_run(run_name="rag_query"):
+                        mlflow.log_param("chunk_size", chunk_size)
+                        mlflow.log_param("top_k", top_k)
+                        mlflow.log_param("embedding_model", "gemini-embedding-001")
+                        mlflow.log_param("llm_model", used_model)
+                        mlflow.log_metric("latency_seconds", latency)
+                        mlflow.log_metric("retrieved_chunks", len(retrieved_contexts))
+
+                # Display results
+                st.markdown("### AI Response")
+                st.markdown(response.text)
+                st.info(
+                    f"⏱️ **Latency:** {latency}s | 🤖 **Model:** `{used_model}` | "
+                    f"📚 **Sources:** {unique_citations} | 📊 **Logged to MLflow**"
+                )
 
 # Live MLOps Telemetry Table (displays SQLite MLflow runs directly in UI)
 st.divider()
