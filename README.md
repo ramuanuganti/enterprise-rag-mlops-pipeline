@@ -1,6 +1,7 @@
 # 🤖 Enterprise RAG Document Intelligence & MLOps Pipeline
 
-**Live Demo:** https://streamlit.app
+**Live Demo:** [Launch Enterprise RAG & MLOps App](https://enterprise-rag-mlops-pipeline.streamlit.app/)
+
 
 An end-to-end **Retrieval-Augmented Generation (RAG)** and **MLOps observability** application built to ingest multi-page enterprise PDFs, index dense vector embeddings using **FAISS**, generate strictly grounded, source-cited answers via **Gemini 3.5 Flash**, and track real-time inference telemetry in **MLflow**.
 
