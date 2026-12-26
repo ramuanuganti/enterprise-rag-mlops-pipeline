@@ -48,14 +48,17 @@ def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]
             chunks.append(chunk)
     return chunks
 
-def get_embeddings(texts: list[str]) -> np.ndarray:
-    """Generates dense float32 vector embeddings using Gemini Embedding API."""
-    response = client.models.embed_content(
-        model="gemini-embedding-001",
-        contents=texts
-    )
-    vectors = [item.values for item in response.embeddings]
-    return np.array(vectors, dtype="float32")
+def get_embeddings(texts: list[str], batch_size: int = 100) -> np.ndarray:
+    """Generates dense float32 vector embeddings in batches of <=100 to satisfy API limits."""
+    all_vectors = []
+    for i in range(0, len(texts), batch_size):
+        batch = texts[i:i + batch_size]
+        response = client.models.embed_content(
+            model="gemini-embedding-001",
+            contents=batch
+        )
+        all_vectors.extend([item.values for item in response.embeddings])
+    return np.array(all_vectors, dtype="float32")
 
 # Main UI Header
 st.title("🤖 Enterprise RAG Document Intelligence & MLOps Pipeline")
@@ -81,7 +84,7 @@ with st.sidebar:
         elif not uploaded_files:
             st.warning("Please upload at least one PDF document.")
         else:
-            with st.spinner("Extracting text & generating Gemini vector embeddings..."):
+            with st.spinner("Extracting text & generating batched Gemini vector embeddings..."):
                 try:
                     start_time = time.time()
                     chunks = []
@@ -97,7 +100,7 @@ with st.sidebar:
 
                     if chunks:
                         texts = [item["text"] for item in chunks]
-                        embeddings = get_embeddings(texts)
+                        embeddings = get_embeddings(texts, batch_size=100)
                         dimension = embeddings.shape[1]
                         index = faiss.IndexFlatL2(dimension)
                         index.add(embeddings)
