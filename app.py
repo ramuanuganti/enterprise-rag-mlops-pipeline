@@ -1,0 +1,159 @@
+import os
+import time
+import faiss
+import streamlit as st
+import mlflow
+from pypdf import PdfReader
+from sentence_transformers import SentenceTransformer
+from google import genai
+
+# Page configuration
+st.set_page_config(
+    page_title="Enterprise RAG & MLOps Assistant",
+    page_icon="🤖",
+    layout="wide"
+)
+
+# Cache the embedding model so it loads only once
+@st.cache_resource
+def load_embedder():
+    return SentenceTransformer("all-MiniLM-L6-v2")
+
+embedder = load_embedder()
+
+# Initialize Gemini Client from Streamlit Secrets or Environment Variables
+api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
+client = genai.Client(api_key=api_key) if api_key else None
+
+# Configure MLflow experiment tracking
+mlflow.set_tracking_uri("file:./mlruns")
+mlflow.set_experiment("Enterprise_RAG_Evaluation")
+
+# Initialize session state variables
+if "vector_index" not in st.session_state:
+    st.session_state.vector_index = None
+if "document_chunks" not in st.session_state:
+    st.session_state.document_chunks = []
+
+def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]:
+    """Splits text into overlapping word chunks for semantic retrieval."""
+    words = text.split()
+    chunks = []
+    step = max(1, chunk_size - overlap)
+    for i in range(0, len(words), step):
+        chunk = " ".join(words[i:i + chunk_size])
+        if chunk.strip():
+            chunks.append(chunk)
+    return chunks
+
+# Main UI Header
+st.title("🤖 Enterprise RAG Document Intelligence & MLOps Pipeline")
+st.markdown(
+    "Upload technical PDFs, index them into a **FAISS Vector Store**, and query with "
+    "**source-cited LLM answers** + **MLflow telemetry**."
+)
+
+# Sidebar: Ingestion & Hyperparameter Controls
+with st.sidebar:
+    st.header("1. Document Ingestion & Tuning")
+    uploaded_files = st.file_uploader(
+        "Upload Technical PDFs",
+        type=["pdf"],
+        accept_multiple_files=True
+    )
+    chunk_size = st.slider("Chunk Size (Words)", min_value=200, max_value=1000, value=500, step=100)
+    top_k = st.slider("Top-K Retrieved Chunks", min_value=1, max_value=5, value=3)
+
+    if st.button("Build FAISS Vector Index", type="primary"):
+        if not uploaded_files:
+            st.warning("Please upload at least one PDF document.")
+        else:
+            with st.spinner("Extracting text & generating vector embeddings..."):
+                start_time = time.time()
+                chunks = []
+                for file in uploaded_files:
+                    reader = PdfReader(file)
+                    for page_num, page in enumerate(reader.pages, start=1):
+                        text = page.extract_text() or ""
+                        for c in chunk_text(text, chunk_size=chunk_size):
+                            chunks.append({
+                                "text": c,
+                                "source": f"{file.name} (Page {page_num})"
+                            })
+
+                if chunks:
+                    texts = [item["text"] for item in chunks]
+                    embeddings = embedder.encode(texts, convert_to_numpy=True)
+                    dimension = embeddings.shape[1]
+                    index = faiss.IndexFlatL2(dimension)
+                    index.add(embeddings)
+
+                    st.session_state.vector_index = index
+                    st.session_state.document_chunks = chunks
+                    elapsed = round(time.time() - start_time, 2)
+                    st.success(f"Indexed {len(chunks)} chunks from {len(uploaded_files)} PDF(s) in {elapsed}s.")
+                else:
+                    st.error("No readable text found in the uploaded PDFs.")
+
+# Main Area: Query Interface & MLOps Telemetry
+st.header("2. Ask a Question About Your Documents")
+question = st.text_input(
+    "Enter your query:",
+    placeholder="e.g., What are the key architecture components mentioned in the document?"
+)
+
+if st.button("Generate Cited Answer", type="primary"):
+    if not client:
+        st.error("Missing GEMINI_API_KEY. Please add it under Streamlit Advanced Settings -> Secrets.")
+    elif st.session_state.vector_index is None:
+        st.warning("Please upload and index PDF documents in the sidebar first.")
+    elif not question.strip():
+        st.warning("Please enter a question.")
+    else:
+        with st.spinner("Retrieving relevant context & generating cited response..."):
+            start_time = time.time()
+
+            # 1. Embed query and search FAISS vector index
+            q_embedding = embedder.encode([question], convert_to_numpy=True)
+            _, indices = st.session_state.vector_index.search(q_embedding, top_k)
+
+            retrieved_contexts = []
+            citations = []
+            for idx in indices[0]:
+                if 0 <= idx < len(st.session_state.document_chunks):
+                    item = st.session_state.document_chunks[idx]
+                    retrieved_contexts.append(f"[{item['source']}]: {item['text']}")
+                    citations.append(item["source"])
+
+            context_block = "\n\n".join(retrieved_contexts)
+            unique_citations = ", ".join(sorted(set(citations)))
+
+            # 2. Generate strictly grounded answer via Gemini
+            prompt = f"""You are an enterprise AI knowledge assistant. Answer the user's question strictly using ONLY the provided context below.
+If the answer is not present in the context, state that clearly without guessing. Cite your sources inline using the bracketed document names.
+
+Context:
+{context_block}
+
+Question: {question}
+Answer:"""
+
+            response = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt
+            )
+            latency = round(time.time() - start_time, 2)
+
+            # 3. Log MLOps parameters & latency metrics to MLflow
+            with mlflow.start_run(run_name="rag_query"):
+                mlflow.log_param("chunk_size", chunk_size)
+                mlflow.log_param("top_k", top_k)
+                mlflow.log_param("embedding_model", "all-MiniLM-L6-v2")
+                mlflow.log_param("llm_model", "gemini-2.5-flash")
+                mlflow.log_metric("latency_seconds", latency)
+                mlflow.log_metric("retrieved_chunks", len(retrieved_contexts))
+
+            # Display results
+            st.markdown("### AI Response")
+            st.markdown(response.text)
+            st.info(f"⏱️ **Latency:** {latency}s | 📚 **Sources:** {unique_citations} | 📊 **Logged to MLflow**")
