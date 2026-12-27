@@ -84,7 +84,7 @@ def get_embeddings(texts: list[str], batch_size: int = 25, show_progress: bool =
         progress_bar.empty()
 
     return np.array(all_vectors, dtype="float32")
-st.title("🤖 DocuMind: Enterprise RAG & MLOps Pipeline")
+st.title("🤖 Enterprise RAG & MLOps Pipeline")
 st.markdown(
     "Upload technical PDFs, index them into a **FAISS Vector Store**, and query with "
     "**source-cited LLM answers** + **MLflow telemetry**."
