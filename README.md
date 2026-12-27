@@ -1,4 +1,51 @@
-# 🤖 Enterprise RAG Document Intelligence & MLOps Pipeline
+Enterprise RAG & MLOps Pipeline
+
+Live App: Launch Streamlit Demo
+This end-to-end Retrieval-Augmented Generation (RAG) system processes multi-page PDF files, builds vector indexes, generates source-cited replies, and tracks inference runs in real time.
+
+Overview & Use Case
+
+Organizations often store critical policies and manuals across lengthy PDFs that are slow to search manually. This tool combines semantic vector lookup with generative AI so teams receive fast, verifiable answers backed by exact page citations.
+
+Architecture Workflow
+
+Show Code
+Download diagram SVG
+
+Core Capabilities
+
+• Resilient PDF Processing: Splits multi-page files using sliding windows and batched requests (batch_size=25) with automatic backoff retries to stay within API rate limits.
+• Fast Vector Search: Converts text into float32 vectors and queries a local L2 index for low-latency document matching.
+• Grounded Answers: Restricts responses strictly to retrieved passages with page numbers and switches across backup models if a primary endpoint fails.
+• Live Telemetry: Records chunk sizes, top-k counts, model names, and response latency in a local database shown inside the app.
+
+Technologies Used
+
+• App & UI: Python, Streamlit
+• Vector & Embeddings: Google GenAI (gemini-embedding-001), FAISS (faiss-cpu)
+• Generation: Google Gemini 3.5 series
+• Tracking & Storage: MLflow, SQLite, SQLAlchemy
+• Data Handling: PyPDF, NumPy, Pandas
+
+Repository Layout
+
+Show Code
+Download diagram SVG
+
+Local Setup
+
+1. Clone the repository:bash
+git clone https://github.com/ramuanuganti/enterprise-rag-mlops-pipeline.git
+cd enterprise-rag-mlops-pipeline
+Use code with caution.
+2. Install packages:bash
+pip install -r requirements.txt
+Use code with caution.
+3. Add your API key and run:bash
+export GEMINI_API_KEY="your_api_key_here"
+streamlit run app.py
+Use code with caution.
+<!-- # 🤖 Enterprise RAG Document Intelligence & MLOps Pipeline
 
 **Live Demo:** [Launch Enterprise RAG & MLOps App](https://enterprise-rag-mlops-pipeline.streamlit.app/)
 
@@ -56,4 +103,4 @@ flowchart LR
    ```bash
    export GEMINI_API_KEY="your_gemini_api_key"
    streamlit run app.py
-   ```
+   ``` -->
