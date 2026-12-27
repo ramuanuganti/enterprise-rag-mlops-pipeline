@@ -14,6 +14,29 @@ st.set_page_config(
     layout="wide"
 )
 
+st.markdown("""
+<style>
+    .block-container {
+        padding-top: 1.5rem !important;
+        padding-bottom: 1rem !important;
+    }
+    h1 {
+        padding-top: 0rem !important;
+        margin-bottom: 0.25rem !important;
+        font-size: 1.9rem !important;
+    }
+    h2, h3 {
+        padding-top: 0.4rem !important;
+        margin-bottom: 0.25rem !important;
+    }
+    hr {
+        margin-top: 0.6rem !important;
+        margin-bottom: 0.6rem !important;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+
 api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
 client = genai.Client(api_key=api_key) if api_key else None
 
