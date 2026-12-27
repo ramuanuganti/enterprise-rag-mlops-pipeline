@@ -8,6 +8,17 @@ import mlflow
 from pypdf import PdfReader
 from google import genai
 
+st.markdown("""
+### Welcome to the Enterprise RAG & MLOps Pipeline
+**What this app does:** Upload enterprise documents (PDFs, text, or reports) and ask complex questions to get accurate, source-grounded answers powered by Retrieval-Augmented Generation (RAG).  
+
+**How to test it quickly:**
+1. **Upload a document** in the sidebar (or select the sample dataset).
+2. **Ask a question** in the chat box below to see real-time context retrieval and LLM response generation.
+""")
+st.divider()
+
+
 st.set_page_config(
     page_title="Enterprise RAG & MLOps Assistant",
     page_icon="🤖",
