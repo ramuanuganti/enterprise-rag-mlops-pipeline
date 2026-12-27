@@ -8,17 +8,6 @@ import mlflow
 from pypdf import PdfReader
 from google import genai
 
-st.markdown("""
-### Welcome to the Enterprise RAG & MLOps Pipeline
-**What this app does:** Upload enterprise documents (PDFs, text, or reports) and ask complex questions to get accurate, source-grounded answers powered by Retrieval-Augmented Generation (RAG).  
-
-**How to test it quickly:**
-1. **Upload a document** in the sidebar (or select the sample dataset).
-2. **Ask a question** in the chat box below to see real-time context retrieval and LLM response generation.
-""")
-st.divider()
-
-
 st.set_page_config(
     page_title="Enterprise RAG & MLOps Assistant",
     page_icon="🤖",
@@ -44,6 +33,7 @@ if "vector_index" not in st.session_state:
 if "document_chunks" not in st.session_state:
     st.session_state.document_chunks = []
 
+
 def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]:
     words = text.split()
     chunks = []
@@ -53,6 +43,7 @@ def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]
         if chunk.strip():
             chunks.append(chunk)
     return chunks
+
 
 def get_embeddings(texts: list[str], batch_size: int = 25, show_progress: bool = False) -> np.ndarray:
     all_vectors = []
@@ -100,6 +91,13 @@ st.markdown(
     "**source-cited LLM answers** + **MLflow telemetry**."
 )
 
+with st.expander("ℹ️ Quick Start & Architecture Overview", expanded=False):
+    st.markdown("""
+    1. **Ingest (Sidebar):** Upload one or more technical PDFs and click **Build FAISS Vector Index**.
+    2. **Retrieve & Generate:** Enter a question below to fetch top-k chunks and generate source-cited answers via **Gemini 3.5 Flash**.
+    3. **Observe (MLflow):** View real-time latency, `chunk_size`, and model metrics in the live telemetry table below.
+    """)
+
 with st.sidebar:
     st.header("1. Document Ingestion & Tuning")
     uploaded_files = st.file_uploader(
@@ -145,6 +143,11 @@ with st.sidebar:
                         st.error("No readable text found in the uploaded PDFs.")
                 except Exception as embed_err:
                     st.error(f"Embedding generation failed: {embed_err}")
+
+    st.divider()
+    st.markdown("🔗 **[View Source Code on GitHub](https://github.com)**")
+    st.caption("Stack: Python • Streamlit • FAISS • Gemini 3.5 • MLflow")
+
 st.header("2. Ask a Question About Your Documents")
 question = st.text_input(
     "Enter your query:",
