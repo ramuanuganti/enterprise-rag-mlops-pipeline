@@ -84,8 +84,7 @@ def get_embeddings(texts: list[str], batch_size: int = 25, show_progress: bool =
         progress_bar.empty()
 
     return np.array(all_vectors, dtype="float32")
-
-st.title("🤖 Enterprise RAG Document Intelligence & MLOps Pipeline")
+st.title("🤖 DocuMind: Enterprise RAG & MLOps Pipeline")
 st.markdown(
     "Upload technical PDFs, index them into a **FAISS Vector Store**, and query with "
     "**source-cited LLM answers** + **MLflow telemetry**."
@@ -145,7 +144,7 @@ with st.sidebar:
                     st.error(f"Embedding generation failed: {embed_err}")
 
     st.divider()
-    st.markdown("🔗 **[View Source Code on GitHub](https://github.com)**")
+    st.markdown("🔗 **[View Source Code on GitHub](https://github.com/ramuanuganti/enterprise-rag-mlops-pipeline)**")
     st.caption("Stack: Python • Streamlit • FAISS • Gemini 3.5 • MLflow")
 
 st.header("2. Ask a Question About Your Documents")
