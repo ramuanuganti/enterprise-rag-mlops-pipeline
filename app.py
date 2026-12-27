@@ -17,13 +17,12 @@ st.set_page_config(
 st.markdown("""
 <style>
     .block-container {
-        padding-top: 1.5rem !important;
+        padding-top: 3.2rem !important;
         padding-bottom: 1rem !important;
     }
     h1 {
-        padding-top: 0rem !important;
         margin-bottom: 0.25rem !important;
-        font-size: 1.9rem !important;
+        font-size: 1.85rem !important;
     }
     h2, h3 {
         padding-top: 0.4rem !important;
